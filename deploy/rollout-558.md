@@ -1,8 +1,11 @@
 # Operator handoff: production update #558
 
-**Prepared, not deployed.** Only an authorized OKE operator may execute this
-rollout. Keep [#558](https://github.com/hivecommons/dibs/issues/558) open until
-the operator records the results below. The owner-approved weekly reviewed
+**Executed 2026-11-17 00:28 UTC; kept as the record of that rollout.**
+Production moved to `70a2db5` and the operator's completion record is on
+[#558](https://github.com/hivecommons/dibs/issues/558#issuecomment-6933835262).
+Later rollouts follow the reviewed pin-bump and auto-rollout process in
+[`deploy/README.md`](README.md), not this handoff. The text below is kept as
+written before the rollout. The owner-approved weekly reviewed
 cadence and out-of-cycle important fixes are tracked separately in
 [#567](https://github.com/hivecommons/dibs/issues/567); neither tracker
 permits deploying `latest` or unattended cluster writes.

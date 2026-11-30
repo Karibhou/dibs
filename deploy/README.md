@@ -1,10 +1,11 @@
 # Deploying Dibs at dibs.hivecommons.dev
 
-Plain Kubernetes manifests — no helm. For the existing production service,
-complete the backup and previous-image gates in [rollout #558](rollout-558.md)
-**before** applying the pinned Deployment below. Merging a pin is not a rollout.
-The weekly reviewed update cadence is tracked separately in
-[#567](https://github.com/hivecommons/dibs/issues/567).
+Plain Kubernetes manifests — no helm. The existing production service is
+updated through the reviewed pin and auto-rollout process below; merging a
+pin is not a rollout by itself. The first pinned rollout
+([#558](https://github.com/hivecommons/dibs/issues/558)) was completed on
+2026-11-17 and its handoff is kept in [rollout-558.md](rollout-558.md) as a
+record.
 
 For a new installation, apply in order:
 
@@ -57,12 +58,12 @@ deployment decision.
 - **Deferral:** a review may defer deployment with a reason and the next
   review date. A deadline is not permission to deploy.
 - **Where to record:** post each week's record on tracking issue
-  [#567](https://github.com/hivecommons/dibs/issues/567), which stays open
-  for the recurring obligation. Do not mark a field complete unless it has
+  [#567](https://github.com/hivecommons/dibs/issues/567), where the
+  auto-rollout job also reports successful rollouts. Do not mark a field complete unless it has
   been verified; operator-only fields (running version, previous image,
   backup, rollout result) are confirmed by the operator.
-- **Related work:** the one-time stale-production rollout is tracked in
-  [#558](https://github.com/hivecommons/dibs/issues/558).
+- **Related work:** the one-time stale-production rollout was completed
+  in [#558](https://github.com/hivecommons/dibs/issues/558).
 
 ### Candidate gates
 
