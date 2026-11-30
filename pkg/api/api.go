@@ -540,17 +540,18 @@ func (a *API) loadAuthorized(w http.ResponseWriter, r *http.Request, mustOwn boo
 
 // offeredToCallerRepo reports whether the idea carries a standing (pending
 // or accepted) offer to a repo owned by username. A declined offer no longer
-// grants access.
+// grants access. The rule itself lives in store.Idea.HasStandingOfferTo.
 func (a *API) offeredToCallerRepo(idea *store.Idea, username string) bool {
-	for _, o := range idea.Offers {
-		if o.Status == store.OfferDeclined {
-			continue
-		}
-		if rp, err := a.Registry.Get(o.RepoID); err == nil && strings.EqualFold(rp.Owner, username) {
-			return true
-		}
+	return idea.HasStandingOfferTo(a.ownedBy(username))
+}
+
+// ownedBy returns an ownership check for the store visibility rules: the
+// registered repo's owner matches username case-insensitively.
+func (a *API) ownedBy(username string) func(repoID string) bool {
+	return func(repoID string) bool {
+		rp, err := a.Registry.Get(repoID)
+		return err == nil && strings.EqualFold(rp.Owner, username)
 	}
-	return false
 }
 
 func (a *API) handleGetIdea(w http.ResponseWriter, r *http.Request) {
@@ -570,15 +571,7 @@ func (a *API) publicIdeaView(idea *store.Idea, viewer string) *store.Idea {
 	cp.Matches = nil
 	cp.CNCFMatches = nil
 	cp.PassedRepos = nil
-	var offers []store.Offer
-	for _, o := range cp.Offers {
-		if o.Status != store.OfferPending {
-			offers = append(offers, o)
-		} else if rp, err := a.Registry.Get(o.RepoID); err == nil && strings.EqualFold(rp.Owner, viewer) {
-			offers = append(offers, o)
-		}
-	}
-	cp.Offers = offers
+	cp.Offers = cp.OffersVisibleTo(a.ownedBy(viewer))
 	return cp
 }
 

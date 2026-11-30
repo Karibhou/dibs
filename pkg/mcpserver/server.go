@@ -310,7 +310,7 @@ func (t *tools) getIdea(ctx context.Context, req *mcpsdk.CallToolRequest, in get
 	}
 	id, authErr := t.identity(ctx, req)
 	if idea.Visibility != store.VisibilityPublic {
-		if authErr != nil || id == nil || (!strings.EqualFold(idea.Author, id.Username) && !t.offeredToViewerRepo(idea.Offers, id.Username)) {
+		if authErr != nil || id == nil || (!strings.EqualFold(idea.Author, id.Username) && !t.offeredToViewerRepo(idea, id.Username)) {
 			return nil, getIdeaOutput{}, store.ErrNotFound
 		}
 	}
@@ -320,7 +320,7 @@ func (t *tools) getIdea(ctx context.Context, req *mcpsdk.CallToolRequest, in get
 	}
 	matches, offers := match.CapMatches(idea.Matches), idea.Offers
 	if !strings.EqualFold(idea.Author, viewer) {
-		matches, offers = nil, t.offersForViewer(idea.Offers, viewer)
+		matches, offers = nil, idea.OffersVisibleTo(t.ownedBy(viewer))
 	}
 	return nil, getIdeaOutput{
 		ID: idea.ID, Title: idea.Title, Description: idea.Body, Author: idea.Author,
@@ -332,44 +332,22 @@ func (t *tools) getIdea(ctx context.Context, req *mcpsdk.CallToolRequest, in get
 
 // offeredToViewerRepo reports whether a standing (pending or accepted) offer
 // targets a repo owned by viewer; a declined offer no longer reveals a private
-// idea. It mirrors the HTTP API's offeredToCallerRepo.
-func (t *tools) offeredToViewerRepo(all []store.Offer, viewer string) bool {
-	for _, o := range all {
-		if o.Status == store.OfferDeclined {
-			continue
-		}
-		if t.viewerOwnsRepo(o.RepoID, viewer) {
-			return true
-		}
-	}
-	return false
+// idea. The rule is shared with the HTTP API via store.Idea.HasStandingOfferTo.
+func (t *tools) offeredToViewerRepo(idea *store.Idea, viewer string) bool {
+	return idea.HasStandingOfferTo(t.ownedBy(viewer))
 }
 
-// viewerOwnsRepo reports whether viewer owns the registered repo, matching
-// the registry's case-insensitive owner comparison.
-func (t *tools) viewerOwnsRepo(repoID, viewer string) bool {
-	rp, err := t.cfg.Registry.Get(repoID)
-	return err == nil && strings.EqualFold(rp.Owner, viewer)
-}
-
-// offersForViewer applies the same rule as the HTTP idea detail to a
-// non-author: decided offers are public record, pending offers are visible
-// only to the owner of the offered repo. An anonymous viewer owns nothing.
-func (t *tools) offersForViewer(all []store.Offer, viewer string) []store.Offer {
-	var out []store.Offer
-	for _, o := range all {
-		if o.Status != store.OfferPending {
-			out = append(out, o)
-			continue
-		}
+// ownedBy returns an ownership check for the store visibility rules, matching
+// the registry's case-insensitive owner comparison. An anonymous viewer owns
+// nothing.
+func (t *tools) ownedBy(viewer string) func(repoID string) bool {
+	return func(repoID string) bool {
 		if viewer == "" {
-			continue
+			return false
 		}
-		if t.viewerOwnsRepo(o.RepoID, viewer) {
-			out = append(out, o)
-		}
+		rp, err := t.cfg.Registry.Get(repoID)
+		return err == nil && strings.EqualFold(rp.Owner, viewer)
 	}
-	return out
 }
 
 func (t *tools) listRepos(ctx context.Context, _ *mcpsdk.CallToolRequest, _ listReposInput) (*mcpsdk.CallToolResult, listReposOutput, error) {
