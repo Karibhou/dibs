@@ -17,8 +17,8 @@ on:
   # doesn't touch the filtered paths. The job is cheap on docs-only PRs
   # since the Go layers are fully cached via cache-from: type=gha.
   pull_request:
-  # pin-bump.yml dispatches build-check on its bot branch (GITHUB_TOKEN PRs
-  # do not trigger pull_request runs). Dispatch never publishes.
+  # Manual build-check runs. Dispatched runs do not count toward a PR's
+  # required checks (#698). Dispatch never publishes.
   workflow_dispatch:
 
 concurrency:

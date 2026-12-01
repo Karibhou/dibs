@@ -48,9 +48,9 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-      # Fallback only: PRs and pushes made with GITHUB_TOKEN do not trigger
-      # workflows, so without the App credentials the required checks are
-      # dispatched on the bot branch explicitly.
+      # Fallback only: without the App credentials the PR's pull_request runs
+      # are held for approval (actor github-actions[bot]), and this job
+      # approves them on the head it pushed (hack/pin-bump-approve-runs.sh).
       actions: write
     env:
       # The hive GitHub App (same App ID / private key as the hive's
@@ -139,7 +139,7 @@ jobs:
         if: steps.plan.outputs.skip == 'false' && steps.digest.outputs.skip == 'false'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
-          DISPATCH_TOKEN: ${{ github.token }}
+          APPROVE_TOKEN: ${{ github.token }}
           CANDIDATE: ${{ steps.plan.outputs.candidate }}
           PINNED: ${{ steps.plan.outputs.pinned }}
           DIGEST: ${{ steps.digest.outputs.digest }}
@@ -161,6 +161,7 @@ jobs:
           git add deploy/deployment.yaml
           git commit -s -q -m "🌱 deploy: pin main ${short}" -m "Repin deploy/deployment.yaml to ${IMAGE}@${DIGEST} (main ${CANDIDATE})."
           git push -f origin "$BRANCH"
+          head=$(git rev-parse HEAD)
 
           # shellcheck disable=SC2086 # word lists
           {
@@ -210,9 +211,9 @@ jobs:
             gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" --title "$title" --body-file body.md
           fi
           # With the App token the PR and push trigger the required checks
-          # themselves. Without it, dispatch them (see the actions: write note).
+          # themselves. Without it GitHub holds the pull_request runs for
+          # approval; runs dispatched on the branch do not count toward the
+          # PR's required checks (#698), so approve the held runs instead.
           if [ "$HAS_APP" != 'true' ]; then
-            for wf in ci.yml docker.yml go-security.yml; do
-              GH_TOKEN=$DISPATCH_TOKEN gh workflow run "$wf" --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
-            done
+            GH_TOKEN=$APPROVE_TOKEN sh hack/pin-bump-approve-runs.sh "$GITHUB_REPOSITORY" "$head"
           fi

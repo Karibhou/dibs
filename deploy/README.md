@@ -153,12 +153,14 @@ whose checksum may change during the copy).
 GitHub App installation token when the repository secrets `GH_APP_ID` and
 `GH_APP_PRIVATE_KEY` are both set; the App needs Contents and Pull requests
 write on this repository. The PR then runs the required checks like any other
-PR. Without those secrets it falls back to `GITHUB_TOKEN`, whose events start
-no workflows, and dispatches `ci.yml`, `docker.yml` and `go-security.yml` on
-`bot/pin-bump` instead. On that path pin PRs have stalled with the required
-checks missing until someone closed and reopened them
-([#683](https://github.com/hivecommons/dibs/issues/683)), so set both secrets
-before relying on the pin PR as the release gate.
+PR. Without those secrets it falls back to `GITHUB_TOKEN`. GitHub then holds
+the PR's `pull_request` runs for approval (the actor is `github-actions[bot]`),
+and runs dispatched on `bot/pin-bump` do not count toward the PR's required
+checks ([#698](https://github.com/hivecommons/dibs/issues/698)). So the
+workflow approves the held runs on the head it just pushed
+(`hack/pin-bump-approve-runs.sh`), and its run fails if it cannot; a
+maintainer then approves them from the PR's Checks tab. The App secrets remain
+the preferred setup.
 
 ### Enable (after the first manual rollout is live)
 

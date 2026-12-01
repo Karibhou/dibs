@@ -4,8 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
-  # pin-bump.yml dispatches this on its bot branch: PRs opened with
-  # GITHUB_TOKEN do not trigger pull_request runs.
+  # Manual runs. Dispatched runs do not count toward a PR's required
+  # checks; pin-bump.yml approves its held pull_request runs instead (#698).
   workflow_dispatch:
 
 permissions:
@@ -53,6 +53,11 @@ jobs:
           shellcheck --severity=warning deploy/autodeploy/autodeploy.sh hack/autodeploy-test.sh
           image=$(sed -nE 's/^[[:space:]]+image:[[:space:]]*([^[:space:]]+)$/\1/p' deploy/autodeploy/cronjob.yaml)
           docker run --rm -v "${GITHUB_WORKSPACE}:/src:ro" -w /src --entrypoint /bin/sh "$image" hack/autodeploy-test.sh
+      - name: Pin-bump run approval script (shellcheck, then stubbed tests)
+        run: |
+          set -euo pipefail
+          shellcheck --severity=warning hack/pin-bump-approve-runs.sh hack/pin-bump-approve-runs-test.sh
+          sh hack/pin-bump-approve-runs-test.sh
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
