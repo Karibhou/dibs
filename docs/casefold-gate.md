@@ -8,15 +8,31 @@ Registry lookups already resolve to the registered spelling.
 `TestRepoIDCasefoldGate` scans non-test Go source under `pkg/` and `cmd/` in the
 existing test suite. It reports raw identifier equality/inequality, switch tags,
 and map-key-shaped index expressions. Empty-string checks are safe. Reviewed
-exact sites have a `file:line` allowlist with individual reasons; line drift
-requires re-review, not a broad exemption. This is syntactic, not type/data-flow
+exact sites have an allowlist with individual reasons; changing a reviewed
+expression requires re-review, not a broad exemption. This is syntactic, not type/data-flow
 analysis: aliases, wrappers, already-normalised locals and canonical registry
 values still need human review.
 
-Allowlist entries are pinned to `file:line`, so an edit above a reviewed site
-moves it off its entry. The gate then **fails in every mode** with the stale
-entries listed: re-pin each one to the current line (re-reading the reason
-against the new code) or delete it. Without that check the site resurfaces as
+Allowlist entries are keyed by `file:EnclosingFunc:printedExpr#n`, for example
+`pkg/history/history.go:(*Backfiller).markActive:b.active[repoID]#1`:
+
+- `EnclosingFunc` is the enclosing function declaration, written `Name` for a
+  function, `(*Recv).Name` or `(Recv).Name` for a method, and `<file-scope>`
+  outside any function. Function literals belong to their enclosing
+  declaration.
+- `printedExpr` is the flagged comparison, switch tag or index expression as
+  `go/printer` prints it, joined onto one line.
+- `n` is the 1-based occurrence of that same expression within that function,
+  in source order.
+
+Adding or removing lines elsewhere in the file therefore keeps a reviewed site
+reviewed. Editing the reviewed expression, moving it to another function, or
+removing an earlier identical occurrence moves it off its entry, and the gate
+then **fails in every mode** with the stale entries listed. A new identical
+expression in the same function gets the next `#n` and is an unreviewed hit
+until it is pinned. Each unreviewed diagnostic starts with the site's key, so
+re-pinning is copy-paste: replace the stale key (re-reading the reason against
+the new code) or delete it. Without the stale check the site would resurface as
 an unreviewed hit that an advisory `go test` run without `-v` never prints.
 
 The gate is **advisory by default**. See its diagnostics with:

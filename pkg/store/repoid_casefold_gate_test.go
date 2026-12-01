@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/parser"
+	"go/printer"
 	"go/token"
 	"io/fs"
 	"os"
@@ -25,7 +26,7 @@ const casefoldBaseline = 0
 // identifier-shaped key are conservatively treated as map accesses.
 //
 // Allowlist entries that no longer point at a flagged site are a failure in
-// every mode: a reason attached to a line that drifted exempts nothing, and
+// every mode: a reason attached to an expression that changed exempts nothing, and
 // the site it used to cover resurfaces as an unreviewed hit that an advisory
 // run never surfaces in CI output.
 func TestRepoIDCasefoldGate(t *testing.T) {
@@ -34,7 +35,7 @@ func TestRepoIDCasefoldGate(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(stale) > 0 {
-		t.Fatalf("%d stale casefold allowlist entries no longer mark a flagged site; re-pin them to the current line (and re-review) or delete them: %s", len(stale), strings.Join(stale, ", "))
+		t.Fatalf("%d stale casefold allowlist entries no longer mark a flagged site; re-pin them to the current key printed above (and re-review) or delete them: %s", len(stale), strings.Join(stale, ", "))
 	}
 	mode := os.Getenv("DIBS_CASEFOLD_GATE")
 	fails, err := casefoldGateFails(mode, hits, casefoldBaseline)
@@ -123,20 +124,22 @@ func casefoldAudit(root string, allowlist map[string]string, logf func(string, .
 			if err != nil {
 				return err
 			}
-			for _, pos := range casefoldSites(file) {
-				p := fset.Position(pos)
-				rel, err := filepath.Rel(root, path)
-				if err != nil {
-					return err
-				}
-				site := fmt.Sprintf("%s:%d", filepath.ToSlash(rel), p.Line)
-				if reason, ok := allowlist[site]; ok {
-					used[site] = true
-					logf("reviewed %s: %s", site, reason)
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			sites, err := casefoldSiteKeys(fset, file, filepath.ToSlash(rel))
+			if err != nil {
+				return err
+			}
+			for _, site := range sites {
+				if reason, ok := allowlist[site.key]; ok {
+					used[site.key] = true
+					logf("reviewed %s: %s", site.key, reason)
 					continue
 				}
 				hits++
-				logf("%s: use strings.EqualFold or canonicalise via the registry first", site)
+				logf("%s (at %s): use strings.EqualFold or canonicalise via the registry first", site.key, fset.Position(site.pos))
 			}
 			return nil
 		})
@@ -153,46 +156,129 @@ func casefoldAudit(root string, allowlist map[string]string, logf func(string, .
 	return hits, stale, nil
 }
 
-// Keep exceptions narrow and explained. Line drift deliberately produces a new
-// advisory hit for review, rather than exempting a whole file or expression;
-// the drifted entry itself fails the gate so the hit cannot go unnoticed.
-var casefoldAllowlist = map[string]string{
-	"pkg/registry/registry.go:184": "description-enrichment memo is keyed by the hub profile spelling on both write and read; a respelled profile costs one extra lookup, never a wrong result",
-	"pkg/registry/registry.go:214": "description-enrichment memo write uses the same hub profile spelling as the read above",
-	"pkg/registry/registry.go:261": "reload preserves stored display spelling; lookupLocked supplies case-insensitive resolution",
-	"pkg/registry/registry.go:308": "hub upsert resolves existing spelling through lookupLocked before storing",
-	"pkg/registry/registry.go:381": "seed checks lookupLocked before inserting a new display spelling",
-	"pkg/registry/registry.go:392": "exact lookup fast path falls back to strings.EqualFold",
-	"pkg/history/history.go:101":   "reload restores the registry-canonical keys written by the backfiller",
-	"pkg/history/history.go:123":   "API callers resolve through the registry before reading history",
-	"pkg/history/history.go:136":   "persist-failure rollback snapshots the entry under the same registry List profile spelling it is about to overwrite",
-	"pkg/history/history.go:137":   "backfiller writes registry List profile spelling",
-	"pkg/history/history.go:140":   "persist-failure rollback restores the snapshot under the key written three lines above",
-	"pkg/history/history.go:255":   "backfill work deduplication uses registry List profile spelling",
-	"pkg/history/history.go:258":   "backfill work reservation uses the same registry-canonical key",
-	"pkg/news/news.go:79":          "reload restores registry-canonical keys written by the generator",
-	"pkg/news/news.go:92":          "API resolves the requested repo through the registry before reading news",
-	"pkg/news/news.go:110":         "generator staleness check reads the same registry List profile key the generator writes",
-	"pkg/news/news.go:118":         "generator cache lookup uses registry List profile spelling",
-	"pkg/news/news.go:129":         "persist-failure rollback snapshots the entry under the same registry List profile spelling it is about to overwrite",
-	"pkg/news/news.go:130":         "generator writes registry List profile spelling",
-	"pkg/news/news.go:133":         "persist-failure rollback restores the snapshot under the key written three lines above",
-	"pkg/news/news.go:357":         "generation work deduplication uses registry List profile spelling",
-	"pkg/news/news.go:360":         "generation work reservation uses the same registry-canonical key",
-	"pkg/match/engine.go:200":      "match cache entries are generated from registry profiles, not caller spelling",
-	"pkg/match/engine.go:213":      "registry List supplies the same spelling used to build the match cache",
-	"pkg/match/engine.go:251":      "cached matches and profile both carry registry spelling; hash also includes that spelling",
-	"pkg/match/engine.go:262":      "replacement matches were generated from the same registry profile spelling",
-	"pkg/match/engine.go:440":      "corpus lookup is built from registry List profiles",
-	"pkg/match/engine.go:447":      "corpus results retain the spelling from those same registry profiles",
-	"pkg/api/index.go:94":          "directory index is built from registry List profiles",
-	"pkg/api/index.go:308":         "symbol lookup uses the same registry List spelling used to generate symbols",
-	"pkg/api/index.go:347":         "repoID has been replaced by Registry.Get's canonical profile spelling",
+// casefoldFileScope names sites outside any function declaration, such as
+// package-level var initialisers.
+const casefoldFileScope = "<file-scope>"
+
+type casefoldSite struct {
+	key string
+	pos token.Pos
 }
 
-func casefoldSites(file *ast.File) []token.Pos {
-	var sites []token.Pos
-	ast.Inspect(file, func(n ast.Node) bool {
+// casefoldSiteKeys keys each flagged site as
+// file:EnclosingFunc:printedExpr#n, where n is the 1-based occurrence of that
+// (function, expression) pair in source order. The key survives unrelated
+// edits elsewhere in the file but changes when the reviewed expression is
+// edited or moved to another function, so the old entry goes stale.
+func casefoldSiteKeys(fset *token.FileSet, file *ast.File, rel string) ([]casefoldSite, error) {
+	var sites []casefoldSite
+	// Count per (scope, expression) across the whole file, not per decl:
+	// separate package-level vars share <file-scope>, and a file may declare
+	// several init or _ functions, so identical sites there must not all be #1.
+	seen := map[string]int{}
+	for _, decl := range file.Decls {
+		scope := casefoldFileScope
+		if fn, ok := decl.(*ast.FuncDecl); ok {
+			scope = casefoldFuncName(fn)
+		}
+		for _, n := range casefoldSites(decl) {
+			expr, err := casefoldPrint(fset, n)
+			if err != nil {
+				return nil, err
+			}
+			id := scope + "\x00" + expr
+			seen[id]++
+			sites = append(sites, casefoldSite{
+				key: fmt.Sprintf("%s:%s:%s#%d", rel, scope, expr, seen[id]),
+				pos: n.Pos(),
+			})
+		}
+	}
+	return sites, nil
+}
+
+// casefoldFuncName renders a function as Name and a method as (*Recv).Name or
+// (Recv).Name, dropping any type parameters from the receiver.
+func casefoldFuncName(fn *ast.FuncDecl) string {
+	if fn.Recv == nil || len(fn.Recv.List) == 0 {
+		return fn.Name.Name
+	}
+	typ := fn.Recv.List[0].Type
+	star := ""
+	if p, ok := typ.(*ast.StarExpr); ok {
+		star, typ = "*", p.X
+	}
+	switch t := typ.(type) {
+	case *ast.IndexExpr:
+		typ = t.X
+	case *ast.IndexListExpr:
+		typ = t.X
+	}
+	recv := "?"
+	if id, ok := typ.(*ast.Ident); ok {
+		recv = id.Name
+	}
+	return fmt.Sprintf("(%s%s).%s", star, recv, fn.Name.Name)
+}
+
+// casefoldPrint prints a flagged node on one line so keys stay copy-pasteable.
+func casefoldPrint(fset *token.FileSet, n ast.Node) (string, error) {
+	var b strings.Builder
+	if err := printer.Fprint(&b, fset, n); err != nil {
+		return "", err
+	}
+	lines := strings.Split(b.String(), "\n")
+	for i, l := range lines {
+		lines[i] = strings.TrimSpace(l)
+	}
+	return strings.Join(lines, " "), nil
+}
+
+// Keep exceptions narrow and explained. Entries are keyed by
+// file:EnclosingFunc:printedExpr#n (see casefoldSiteKeys), not by line, so
+// unrelated edits above a reviewed site keep it reviewed. Editing the reviewed
+// expression or moving it to another function produces a new advisory hit for
+// review, rather than exempting a whole file; the old entry itself fails the
+// gate as stale so the hit cannot go unnoticed.
+var casefoldAllowlist = map[string]string{
+	"pkg/registry/registry.go:(*HTTPHubClient).enrichDescriptions:c.looked[repos[i].RepoID]#1": "description-enrichment memo is keyed by the hub profile spelling on both write and read; a respelled profile costs one extra lookup, never a wrong result",
+	"pkg/registry/registry.go:(*HTTPHubClient).enrichDescriptions:c.looked[repos[i].RepoID]#2": "description-enrichment memo write uses the same hub profile spelling as the read above",
+	"pkg/registry/registry.go:New:r.repos[rp.RepoID]#1":                                        "reload preserves stored display spelling; lookupLocked supplies case-insensitive resolution",
+	"pkg/registry/registry.go:(*Registry).Merge:r.repos[in.RepoID]#1":                          "hub upsert resolves existing spelling through lookupLocked before storing",
+	"pkg/registry/registry.go:(*Registry).LoadSeedFile:r.repos[in.RepoID]#1":                   "seed checks lookupLocked before inserting a new display spelling",
+	"pkg/registry/registry.go:(*Registry).lookupLocked:r.repos[repoID]#1":                      "exact lookup fast path falls back to strings.EqualFold",
+	"pkg/history/history.go:NewStore:s.data[h.RepoID]#1":                                       "reload restores the registry-canonical keys written by the backfiller",
+	"pkg/history/history.go:(*Store).Get:s.data[repoID]#1":                                     "API callers resolve through the registry before reading history",
+	"pkg/history/history.go:(*Store).Upsert:s.data[repoID]#1":                                  "persist-failure rollback snapshots the entry under the same registry List profile spelling it is about to overwrite",
+	"pkg/history/history.go:(*Store).Upsert:s.data[repoID]#2":                                  "backfiller writes registry List profile spelling",
+	"pkg/history/history.go:(*Store).Upsert:s.data[repoID]#3":                                  "persist-failure rollback restores the snapshot under the key written by the #2 entry above",
+	"pkg/history/history.go:(*Backfiller).markActive:b.active[repoID]#1":                       "backfill work deduplication uses registry List profile spelling",
+	"pkg/history/history.go:(*Backfiller).markActive:b.active[repoID]#2":                       "backfill work reservation uses the same registry-canonical key",
+	"pkg/news/news.go:NewStore:s.data[rn.RepoID]#1":                                            "reload restores registry-canonical keys written by the generator",
+	"pkg/news/news.go:(*Store).Get:s.data[repoID]#1":                                           "API resolves the requested repo through the registry before reading news",
+	"pkg/news/news.go:(*Store).fetchedAt:s.data[repoID]#1":                                     "generator staleness check reads the same registry List profile key the generator writes",
+	"pkg/news/news.go:(*Store).getCached:s.data[repoID]#1":                                     "generator cache lookup uses registry List profile spelling",
+	"pkg/news/news.go:(*Store).upsert:s.data[repoID]#1":                                        "persist-failure rollback snapshots the entry under the same registry List profile spelling it is about to overwrite",
+	"pkg/news/news.go:(*Store).upsert:s.data[repoID]#2":                                        "generator writes registry List profile spelling",
+	"pkg/news/news.go:(*Store).upsert:s.data[repoID]#3":                                        "persist-failure rollback restores the snapshot under the key written by the #2 entry above",
+	"pkg/news/news.go:(*Generator).markActive:g.active[repoID]#1":                              "generation work deduplication uses registry List profile spelling",
+	"pkg/news/news.go:(*Generator).markActive:g.active[repoID]#2":                              "generation work reservation uses the same registry-canonical key",
+	"pkg/match/engine.go:(*Engine).MatchesForIdea:cached[m.RepoID]#1":                          "match cache entries are generated from registry profiles, not caller spelling",
+	"pkg/match/engine.go:(*Engine).MatchesForIdea:cached[rp.RepoID]#1":                         "registry List supplies the same spelling used to build the match cache",
+	"pkg/match/engine.go:(*Engine).ScoreForRepo:m.RepoID == rp.RepoID#1":                       "cached matches and profile both carry registry spelling; hash also includes that spelling",
+	"pkg/match/engine.go:(*Engine).ScoreForRepo:i.Matches[k].RepoID == rp.RepoID#1":            "replacement matches were generated from the same registry profile spelling",
+	"pkg/match/engine.go:(*Engine).hiveBM25Candidates:byID[rp.RepoID]#1":                       "corpus lookup is built from registry List profiles",
+	"pkg/match/engine.go:(*Engine).hiveBM25Candidates:byID[c.Project.RepoID]#1":                "corpus results retain the spelling from those same registry profiles",
+	"pkg/api/index.go:repoSymbols:byID[rp.RepoID]#1":                                           "directory index is built from registry List profiles",
+	"pkg/api/index.go:(*API).repoTickers:syms[rp.RepoID]#1":                                    "symbol lookup uses the same registry List spelling used to generate symbols",
+	"pkg/api/index.go:(*API).HandleRepoIndex:syms[repoID]#1":                                   "repoID has been replaced by Registry.Get's canonical profile spelling",
+}
+
+// casefoldSites returns the flagged nodes under root in source order: the
+// comparison, the switch tag or the index expression.
+func casefoldSites(root ast.Node) []ast.Node {
+	var sites []ast.Node
+	ast.Inspect(root, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.CallExpr:
 			if casefoldCall(n, "strings", "EqualFold") {
@@ -202,15 +288,15 @@ func casefoldSites(file *ast.File) []token.Pos {
 			if (n.Op == token.EQL || n.Op == token.NEQ) &&
 				!casefoldEmpty(n.X) && !casefoldEmpty(n.Y) &&
 				(casefoldIdentifier(n.X) || casefoldIdentifier(n.Y)) {
-				sites = append(sites, n.Pos())
+				sites = append(sites, n)
 			}
 		case *ast.SwitchStmt:
 			if casefoldIdentifier(n.Tag) {
-				sites = append(sites, n.Tag.Pos())
+				sites = append(sites, n.Tag)
 			}
 		case *ast.IndexExpr:
 			if casefoldIdentifier(n.Index) {
-				sites = append(sites, n.Pos())
+				sites = append(sites, n)
 			}
 		}
 		return true
@@ -324,9 +410,9 @@ func TestCasefoldAuditReportsStaleAllowlistEntries(t *testing.T) {
 	logf := func(format string, args ...any) { logs = append(logs, fmt.Sprintf(format, args...)) }
 
 	hits, stale, err := casefoldAudit(root, map[string]string{
-		"pkg/fixture/fixture.go:4": "fixture key is canonical",
-		"pkg/fixture/fixture.go:5": "drifted: line 5 is not a flagged site",
-		"pkg/fixture/gone.go:1":    "drifted: file no longer exists",
+		"pkg/fixture/fixture.go:f:m[repoID]#1": "fixture key is canonical",
+		"pkg/fixture/fixture.go:f:m[repoID]#2": "drifted: there is no second occurrence",
+		"pkg/fixture/gone.go:f:m[repoID]#1":    "drifted: file no longer exists",
 	}, logf)
 	if err != nil {
 		t.Fatal(err)
@@ -334,11 +420,11 @@ func TestCasefoldAuditReportsStaleAllowlistEntries(t *testing.T) {
 	if hits != 0 {
 		t.Fatalf("hits = %d, want 0 (the only site is allowlisted); logs: %q", hits, logs)
 	}
-	want := []string{"pkg/fixture/fixture.go:5", "pkg/fixture/gone.go:1"}
+	want := []string{"pkg/fixture/fixture.go:f:m[repoID]#2", "pkg/fixture/gone.go:f:m[repoID]#1"}
 	if strings.Join(stale, ",") != strings.Join(want, ",") {
 		t.Fatalf("stale = %q, want %q", stale, want)
 	}
-	if len(logs) != 1 || !strings.HasPrefix(logs[0], "reviewed pkg/fixture/fixture.go:4:") {
+	if len(logs) != 1 || !strings.HasPrefix(logs[0], "reviewed pkg/fixture/fixture.go:f:m[repoID]#1:") {
 		t.Fatalf("logs = %q, want exactly one reviewed line for the allowlisted site (test files must be skipped)", logs)
 	}
 
@@ -348,5 +434,161 @@ func TestCasefoldAuditReportsStaleAllowlistEntries(t *testing.T) {
 	}
 	if hits != 1 || len(stale) != 0 {
 		t.Fatalf("without allowlist: hits = %d, stale = %q; want 1 hit and no stale entries", hits, stale)
+	}
+}
+
+func TestCasefoldSiteKeys(t *testing.T) {
+	src := `package fixture
+
+var byOwner = map[string]int{}
+
+var _ = byOwner[login]
+
+var login string
+
+var _ = byOwner[login]
+
+func init() { _ = byOwner[login] }
+
+func init() { _ = byOwner[login] }
+
+type Set[T comparable] struct{ m map[T]bool }
+
+type Val struct{ RepoID string }
+
+func (s *Set[T]) Has(owner T) bool { return s.m[owner] }
+
+func (v Val) Same(repoID string) bool {
+	if v.RepoID ==
+		repoID {
+		return true
+	}
+	return func() bool { return v.RepoID == repoID }()
+}
+
+func top(m map[string]bool, repoID string) {
+	m[repoID] = true
+	m[repoID] = false
+}
+`
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "fixture.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sites, err := casefoldSiteKeys(fset, f, "pkg/fixture/fixture.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, s := range sites {
+		got = append(got, s.key)
+	}
+	want := []string{
+		"pkg/fixture/fixture.go:<file-scope>:byOwner[login]#1",
+		// Separate declarations sharing a scope name keep counting.
+		"pkg/fixture/fixture.go:<file-scope>:byOwner[login]#2",
+		"pkg/fixture/fixture.go:init:byOwner[login]#1",
+		"pkg/fixture/fixture.go:init:byOwner[login]#2",
+		"pkg/fixture/fixture.go:(*Set).Has:s.m[owner]#1",
+		// Multi-line expressions print on one line; function literals belong
+		// to their enclosing declaration.
+		"pkg/fixture/fixture.go:(Val).Same:v.RepoID == repoID#1",
+		"pkg/fixture/fixture.go:(Val).Same:v.RepoID == repoID#2",
+		"pkg/fixture/fixture.go:top:m[repoID]#1",
+		"pkg/fixture/fixture.go:top:m[repoID]#2",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("keys:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// TestCasefoldAllowlistKeyInvariants pins the #696 contract: line shifts keep a
+// reviewed site reviewed, while any change to what was reviewed (the
+// expression, its function, or a new identical occurrence) needs re-review.
+func TestCasefoldAllowlistKeyInvariants(t *testing.T) {
+	const reviewed = "pkg/fixture/fixture.go:f:m[repoID]#1"
+	for _, tc := range []struct {
+		name, body            string
+		pinned                []string
+		wantHits              int
+		wantStale, wantNewKey string
+	}{
+		{
+			name:     "unchanged",
+			body:     "func f(m map[string]bool, repoID string) {\n\tm[repoID] = true\n}\n",
+			wantHits: 0,
+		},
+		{
+			name:     "lines inserted above",
+			body:     "// added\n// comment\n\nfunc g() {}\n\nfunc f(m map[string]bool, repoID string) {\n\tx := 1\n\t_ = x\n\n\tm[repoID] = true\n}\n",
+			wantHits: 0,
+		},
+		{
+			name:       "expression edited",
+			body:       "func f(m map[string]bool, o struct{ RepoID string }) {\n\tm[o.RepoID] = true\n}\n",
+			wantHits:   1,
+			wantStale:  reviewed,
+			wantNewKey: "pkg/fixture/fixture.go:f:m[o.RepoID]#1",
+		},
+		{
+			name:       "moved to another function",
+			body:       "func h(m map[string]bool, repoID string) {\n\tm[repoID] = true\n}\n",
+			wantHits:   1,
+			wantStale:  reviewed,
+			wantNewKey: "pkg/fixture/fixture.go:h:m[repoID]#1",
+		},
+		{
+			name:       "second identical expression",
+			body:       "func f(m map[string]bool, repoID string) {\n\tm[repoID] = true\n\tm[repoID] = false\n}\n",
+			wantHits:   1,
+			wantNewKey: "pkg/fixture/fixture.go:f:m[repoID]#2",
+		},
+		{
+			name:     "second identical expression pinned",
+			body:     "func f(m map[string]bool, repoID string) {\n\tm[repoID] = true\n\tm[repoID] = false\n}\n",
+			pinned:   []string{"pkg/fixture/fixture.go:f:m[repoID]#2"},
+			wantHits: 0,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			dir := filepath.Join(root, "pkg", "fixture")
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Join(root, "cmd"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "fixture.go"), []byte("package fixture\n\n"+tc.body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			allowlist := map[string]string{reviewed: "fixture key is canonical"}
+			for _, k := range tc.pinned {
+				allowlist[k] = "fixture key is canonical"
+			}
+			var logs []string
+			logf := func(format string, args ...any) { logs = append(logs, fmt.Sprintf(format, args...)) }
+			hits, stale, err := casefoldAudit(root, allowlist, logf)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if hits != tc.wantHits {
+				t.Fatalf("hits = %d, want %d; logs: %q", hits, tc.wantHits, logs)
+			}
+			if got := strings.Join(stale, ","); got != tc.wantStale {
+				t.Fatalf("stale = %q, want %q", got, tc.wantStale)
+			}
+			if tc.wantNewKey == "" {
+				return
+			}
+			// The diagnostic must lead with the key so re-pinning is copy-paste.
+			for _, l := range logs {
+				if strings.HasPrefix(l, tc.wantNewKey+" (at ") {
+					return
+				}
+			}
+			t.Fatalf("no unreviewed diagnostic for %q; logs: %q", tc.wantNewKey, logs)
+		})
 	}
 }
