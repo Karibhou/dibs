@@ -47,8 +47,11 @@ spec:
           annotations:
             runbook_url: https://github.com/hivecommons/dibs/blob/main/runbooks/incident-response.md#2-decide
             summary: No Dibs pod is being scraped successfully; the service may be fully down. The request-based alerts cannot fire when there is no traffic data.
+        # Scoped to the singleton jobs. history_backfill and news_refresh run
+        # per repo every sync, so one permanently failing repo would keep this
+        # firing; whether and at what ratio to alert on them is a separate call.
         - alert: DibsBackgroundJobFailing
-          expr: sum by (job) (increase(dibs_background_job_runs_total{result="error"}[30m])) > 0
+          expr: sum by (job) (increase(dibs_background_job_runs_total{job=~"registry_sync|catalog_refresh",result="error"}[30m])) > 0
           for: 5m
           labels:
             severity: warning

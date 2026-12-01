@@ -189,6 +189,11 @@ type Backfiller struct {
 	Now     func() time.Time
 	Logf    func(string, ...any)
 
+	// OnRefresh, when set, receives the result of each background backfill
+	// started by RefreshAsync. A rate-limit skip is not a run and is not
+	// reported.
+	OnRefresh func(error)
+
 	sem     chan struct{}
 	mu      sync.Mutex
 	active  map[string]bool
@@ -218,7 +223,11 @@ func (b *Backfiller) RefreshAsync(repos []registry.RepoProfile) {
 		}
 		go func() {
 			defer b.clearActive(repoID)
-			if err := b.Backfill(context.Background(), repoID); err != nil && b.Logf != nil {
+			err := b.Backfill(context.Background(), repoID)
+			if b.OnRefresh != nil && !errors.Is(err, errSkipRepo) {
+				b.OnRefresh(err)
+			}
+			if err != nil && b.Logf != nil {
 				b.Logf("history backfill %s: %v", repoID, err)
 			}
 		}()

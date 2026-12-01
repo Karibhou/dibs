@@ -317,3 +317,25 @@ func keys[V any](m map[string]V) []string {
 	}
 	return out
 }
+
+// DibsBackgroundJobFailing stays scoped to the singleton jobs: the per-repo
+// history_backfill and news_refresh jobs retry every sync, so one
+// permanently failing repo must not keep it firing.
+func TestBackgroundJobFailingAlertScopedToSingletonJobs(t *testing.T) {
+	for _, r := range loadAlertRules(t) {
+		if r.Alert != "DibsBackgroundJobFailing" {
+			continue
+		}
+		const want = `job=~"registry_sync|catalog_refresh"`
+		if !strings.Contains(r.Expr, want) {
+			t.Fatalf("DibsBackgroundJobFailing expr %q does not select %s", r.Expr, want)
+		}
+		for _, job := range []string{JobRegistrySync, JobCatalogRefresh} {
+			if !jobNames[job] {
+				t.Errorf("alert selects job %q, which RecordJob does not accept", job)
+			}
+		}
+		return
+	}
+	t.Fatal("DibsBackgroundJobFailing not found")
+}

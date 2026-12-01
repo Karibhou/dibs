@@ -195,6 +195,11 @@ type Generator struct {
 	Now     func() time.Time
 	Logf    func(string, ...any)
 
+	// OnRefresh, when set, receives the result of each background refresh
+	// started by RefreshAsync. A failure while the fetcher is rate-limited is
+	// a skip, not a run, and is not reported.
+	OnRefresh func(error)
+
 	sem    chan struct{}
 	mu     sync.Mutex
 	active map[string]bool
@@ -224,7 +229,11 @@ func (g *Generator) RefreshAsync(repos []registry.RepoProfile) {
 		go func() {
 			defer g.wg.Done()
 			defer g.clearActive(repoID)
-			if err := g.Refresh(context.Background(), repoID); err != nil && g.Logf != nil {
+			err := g.Refresh(context.Background(), repoID)
+			if g.OnRefresh != nil && (err == nil || !g.rateLimited()) {
+				g.OnRefresh(err)
+			}
+			if err != nil && g.Logf != nil {
 				g.Logf("news refresh %s: %v", repoID, err)
 			}
 		}()

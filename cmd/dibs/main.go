@@ -245,7 +245,9 @@ func run(args []string, stdout, stderr io.Writer, serve func(*http.Server) error
 	// the token is optional (public repos read anonymously).
 	issueLookup := &settle.HTTPClient{Token: ghToken}
 	backfiller := history.NewBackfiller(hist, ghToken)
+	backfiller.OnRefresh = func(err error) { server.RecordJob(server.JobHistoryBackfill, err) }
 	newsGen := news.NewGenerator(newsStore, backfiller, llm)
+	newsGen.OnRefresh = func(err error) { server.RecordJob(server.JobNewsRefresh, err) }
 
 	if seed := os.Getenv("REPOS_SEED_FILE"); seed != "" {
 		if err := reg.LoadSeedFile(seed); err != nil {

@@ -12,14 +12,16 @@ import (
 // Fixed label sets for background-job counters: the only values ever used
 // as keys, so the counter stays bounded.
 const (
-	JobCatalogRefresh = "catalog_refresh"
-	JobRegistrySync   = "registry_sync"
+	JobCatalogRefresh  = "catalog_refresh"
+	JobHistoryBackfill = "history_backfill"
+	JobNewsRefresh     = "news_refresh"
+	JobRegistrySync    = "registry_sync"
 
 	jobOutcomeOK    = "ok"
 	jobOutcomeError = "error"
 )
 
-var jobNames = map[string]bool{JobCatalogRefresh: true, JobRegistrySync: true}
+var jobNames = map[string]bool{JobCatalogRefresh: true, JobHistoryBackfill: true, JobNewsRefresh: true, JobRegistrySync: true}
 
 type jobKey struct{ Job, Outcome string }
 

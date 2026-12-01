@@ -47,7 +47,8 @@ the `/metrics` totals are not reset.
 LLM outcome counters have `msg` `metrics match_llm` with `op`, `outcome`,
 `count`.
 
-Background jobs (`catalog_refresh`, `registry_sync`) flush `metrics job`
+Background jobs (`catalog_refresh`, `history_backfill`, `news_refresh`,
+`registry_sync`) flush `metrics job`
 lines with `job`, `outcome` (`ok` or `error`) and `count` per window, plus a
 `metrics job last success` line per job with `last_success` (RFC 3339). A job
 failing repeatedly, or whose `last_success` is stale, shows up with:

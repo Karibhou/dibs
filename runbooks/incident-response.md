@@ -48,7 +48,9 @@ affect `/readyz`, so the service can look healthy while they fail.
 
 1. Identify the job from the alert's `job` label. "Stale" is per job:
    `registry_sync` runs every 5 minutes and alerts after 1h; `catalog_refresh`
-   runs weekly and alerts after 8 days.
+   runs weekly and alerts after 8 days. `history_backfill` and `news_refresh`
+   are counted in the same metrics (one run per repo refresh) but do not
+   alert; check them with step 3 when activity charts or news cards look stale.
 2. Find its errors: `kubectl -n dibs logs deploy/dibs --since=2h | grep -i '"job"'`.
 3. Check counters: `dibs_background_job_runs_total{job="<job>",result="error"}`
    and `time() - dibs_background_job_last_success_timestamp_seconds{job="<job>"}`.
