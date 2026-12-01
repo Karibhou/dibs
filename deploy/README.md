@@ -210,7 +210,7 @@ replace the pin in a PR. Until then the job skips that digest, but a manual
 | `DATA_DIR` | ConfigMap | `/data` | JSON store root (backed by the PVC) |
 | `DIBS_LLM_BASE_URL` | Secret (optional) | unset | litellm gateway; unset ⇒ deterministic fallback matcher |
 | `DIBS_LLM_API_KEY` | Secret (optional) | unset | Gateway API key |
-| `DIBS_LLM_MODEL` | Secret (optional) | gateway default | Model name |
+| `DIBS_LLM_MODEL` | Secret (optional) | `gpt-4o-mini` | Model name sent to the gateway; the gateway must route it (or an alias for it) |
 | `DIBS_GITHUB_TOKEN` | Secret (optional) | unset | **Legacy mode only**: when set, Dibs opens the credited issue server-side on accept. Unset (default), the ideator files a prefilled GitHub issue themselves. Also authenticates the GitHub lookup that verifies a confirmed issue URL (anonymous otherwise) |
 | `DIBS_ADMINS` | Secret (optional) | unset | Comma-separated, case-insensitive GitHub logins granted admin access (idea-moderation endpoints) |
 | `DIBS_CLANKER_MARKERS` | ConfigMap (optional) | `hive: agent=,hivecommons-hive[bot],kubestellar-hive[bot]` | Comma-separated, case-insensitive markers matched against PR branch/labels/body/author to classify agent activity |
