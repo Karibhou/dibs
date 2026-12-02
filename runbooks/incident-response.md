@@ -51,7 +51,15 @@ affect `/readyz`, so the service can look healthy while they fail.
    runs weekly and alerts after 8 days. `history_backfill` and `news_refresh`
    are counted in the same metrics (one run per repo refresh) but do not
    alert; check them with step 3 when activity charts or news cards look stale.
-2. Find its errors: `kubectl -n dibs logs deploy/dibs --since=2h | grep -i '"job"'`.
+2. Find its errors. Only `registry_sync` failures carry a `job` field; the
+   others log under `msg` `catalog`, `history` or `news` with the cause in
+   `detail`:
+
+   ```sh
+   kubectl -n dibs logs deploy/dibs --since=2h \
+     | jq -c 'select(.msg == "registry sync failed" or ((.detail // "") | test("^(catalog refresh:|history backfill |news refresh )")))'
+   ```
+
 3. Check counters: `dibs_background_job_runs_total{job="<job>",result="error"}`
    and `time() - dibs_background_job_last_success_timestamp_seconds{job="<job>"}`.
 4. Typical causes are an upstream (hub, GitHub, LLM) outage or an expired
