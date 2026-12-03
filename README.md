@@ -324,7 +324,7 @@ still call `prompts/get` directly.
 
 `dibs ingest plaud` turns Plaud Note / Note Pro recordings into private draft
 ideas, unattended and at no cost beyond the Plaud subscription. It talks to the
-official, free Plaud MCP server (`npx -y @plaud-ai/mcp@latest`, over stdio),
+official, free Plaud MCP server (`npx -y @plaud-ai/mcp@0.3.15`, over stdio),
 lists recordings since its cursor, fetches each one's Plaud summary and
 transcript, and submits them with the `submit_idea` tool (tags `plaud,voice-note`).
 
@@ -356,7 +356,7 @@ running the server. Either forward the port while you sign in:
 ssh -L 8199:localhost:8199 user@host   # then run dibs ingest plaud there and open the URL locally
 ```
 
-or sign in once on your laptop (`npx -y @plaud-ai/mcp@latest` from any MCP
+or sign in once on your laptop (`npx -y @plaud-ai/mcp@0.3.15` from any MCP
 client) and copy `~/.plaud/tokens-mcp.json` to the host, keeping it readable
 only by that user. `--home` (or `$DIBS_PLAUD_HOME`) points the server at a
 different `$HOME`, so a service account can keep its token store under, say,
@@ -368,7 +368,7 @@ different `$HOME`, so a service account can keep its token store under, say,
 | `--token` | `$DIBS_TOKEN` | Hub bearer token; prefer the env var, flags show up in `ps`. Never logged |
 | `--interval` | `0` | Poll interval; `0` runs once |
 | `--cursor` | `~/.dibs/plaud-cursor.json` | Submitted Plaud ids, newest recording time, recent submission times |
-| `--mcp-command` | `$DIBS_PLAUD_MCP_COMMAND` or `npx -y @plaud-ai/mcp@latest` | Plaud MCP server command (whitespace-separated, no shell quoting) |
+| `--mcp-command` | `$DIBS_PLAUD_MCP_COMMAND` or `npx -y @plaud-ai/mcp@0.3.15` | Plaud MCP server command (whitespace-separated, no shell quoting) |
 | `--since-days` | `7` | How far back the first run looks |
 | `--tags` | `plaud,voice-note` | Comma-separated tags |
 | `--max-per-hour` / `--max-per-day` | `10` / `30` | Submission budget per rolling hour / 24h (`0` = unlimited) |
@@ -394,8 +394,8 @@ the caller's: `PATH`, `HOME` (or `--home`), `USER`/`LOGNAME`, `SHELL`,
 basics. Anything else — `DIBS_TOKEN`, `GITHUB_TOKEN`, cloud or model-provider
 keys — never reaches it, and a name containing `TOKEN`, `SECRET`, `PASSWORD`,
 `CREDENTIAL` or `AUTH` is dropped even inside those prefixes (so
-`NODE_AUTH_TOKEN` is not forwarded). To stop `@latest` from pulling an
-unreviewed upstream release on each poll, pin it:
+`NODE_AUTH_TOKEN` is not forwarded). The default command pins the server to
+version `0.3.15`; to use another version, set
 `--mcp-command "npx -y @plaud-ai/mcp@<version>"` (or `$DIBS_PLAUD_MCP_COMMAND`).
 
 Future recording timestamps are clamped to the submission time in the cursor,

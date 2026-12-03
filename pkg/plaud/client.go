@@ -19,7 +19,7 @@ import (
 )
 
 // DefaultCommand launches the official (free) Plaud MCP server.
-const DefaultCommand = "npx -y @plaud-ai/mcp@latest"
+const DefaultCommand = "npx -y @plaud-ai/mcp@0.3.15"
 
 var clientImpl = &mcpsdk.Implementation{Name: "dibs-ingest-plaud", Version: "v1"}
 
