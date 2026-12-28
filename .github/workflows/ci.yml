@@ -41,10 +41,30 @@ jobs:
           tar xzf kubeconform.tgz kubeconform
           # deploy/monitoring/ holds Prometheus Operator CRs; their schemas
           # come from the community CRDs-catalog, not the core k8s set.
-          ./kubeconform -strict -summary \
-            -schema-location default \
-            -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
-            deploy/
+          #
+          # Schemas are fetched from raw.githubusercontent.com. Retry when a
+          # download failed and nothing is invalid; -cache keeps the schemas
+          # already fetched. A real validation error fails at once.
+          mkdir -p "$RUNNER_TEMP/kubeconform-schemas"
+          attempts=5
+          for ((i = 1; ; i++)); do
+            rc=0
+            out=$(./kubeconform -strict -summary \
+              -cache "$RUNNER_TEMP/kubeconform-schemas" \
+              -schema-location default \
+              -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+              deploy/ 2>&1) || rc=$?
+            printf '%s\n' "$out"
+            if [ "$rc" -eq 0 ]; then break; fi
+            if [ "$i" -ge "$attempts" ] ||
+              ! grep -q 'failed downloading schema' <<<"$out" ||
+              ! grep -q 'Invalid: 0,' <<<"$out"; then
+              exit "$rc"
+            fi
+            pause=$((i * 15))
+            echo "::warning::kubeconform could not download a schema (attempt ${i}/${attempts}); retrying in ${pause}s"
+            sleep "$pause"
+          done
       - name: Auto-rollout script (shellcheck, then tests in the CronJob image)
         # deploy/autodeploy/autodeploy.sh runs in-cluster under busybox sh;
         # run its stubbed tests in that exact image, not the runner's shell.
