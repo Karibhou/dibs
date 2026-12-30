@@ -625,7 +625,7 @@ HUB_URL=http://127.0.0.1:9999 DATA_DIR=./data go run ./cmd/dibs
 curl -H 'Cookie: hive_hub_user=dev' http://127.0.0.1:8080/api/me
 ```
 
-To load richer repo profiles than fakehub's two entries, also set
+To load richer repo profiles than the fixture feed, also set
 `REPOS_SEED_FILE=hack/seed-repos.example.json`.
 
 ### Smoke-testing the container image

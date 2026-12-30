@@ -86,10 +86,9 @@ func TestRepos_DecodeThroughRegistryClient(t *testing.T) {
 	srv := httptest.NewServer(newHandler())
 	defer srv.Close()
 
-	// Point GitHubAPI at the fakehub too: every fixture repo is expected to
-	// carry a description, so enrichDescriptions makes no outbound call. If a
-	// recording omits its description the lookup lands on fakehub (404),
-	// not on api.github.com, keeping the test hermetic either way.
+	// Point GitHubAPI at the fakehub too: the hub omits empty descriptions, and
+	// enrichDescriptions looks those up. The lookup lands on fakehub (404), not
+	// on api.github.com, keeping the test hermetic.
 	c := &registry.HTTPHubClient{BaseURL: srv.URL, Client: srv.Client(), GitHubAPI: srv.URL}
 	repos, err := c.ListRepos(context.Background())
 	if err != nil {

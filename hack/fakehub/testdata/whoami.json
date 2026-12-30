@@ -1,1 +1,6 @@
-{"username": "dev", "display_name": "Dev", "email": "dev@example.com", "avatar_url": "https://github.com/dev.png"}
+{
+  "avatar_url": "https://github.com/dev.png",
+  "display_name": "Dev",
+  "email": "dev@example.com",
+  "username": "dev"
+}

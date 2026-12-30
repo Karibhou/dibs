@@ -11,9 +11,8 @@
 // validates whatever cookie arrives by calling back to the hub and attaches
 // the resulting identity to the request context.
 //
-// Hub contract (checked against hack/fakehub/testdata/whoami.json, which is
-// currently hand-written to the decoded shape; recording from a real hub is
-// pending, see hack/record-hub-fixtures.sh): the hub exposes
+// Hub contract (checked against hack/fakehub/testdata/whoami.json, recorded
+// from a real hub build by hack/record-hub-fixtures-local.sh): the hub exposes
 //
 //	GET {HUB_URL}/api/saas/whoami
 //
