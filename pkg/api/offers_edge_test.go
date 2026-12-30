@@ -448,13 +448,19 @@ func TestAcceptAfterDeclineRejected(t *testing.T) {
 	}
 }
 
-func TestOfferedToCallerRepoIsCaseInsensitive(t *testing.T) {
-	a, _ := newAPIFixture(t)
-	idea := &store.Idea{Offers: []store.Offer{{RepoID: "kubestellar/dibs", Status: store.OfferPending}}}
-	if !a.offeredToCallerRepo(idea, "ALICE") {
+func TestOfferTargetOwnerReadIsCaseInsensitive(t *testing.T) {
+	a, mux := newAPIFixture(t)
+	idea := mustCreate(t, a, "bob", "Offered secret", store.VisibilityPrivate, store.StatusOffered)
+	if _, err := a.Store.Mutate(idea.ID, false, func(i *store.Idea) error {
+		i.Offers = append(i.Offers, store.Offer{RepoID: "kubestellar/dibs", Status: store.OfferPending, CreatedAt: time.Now().UTC()})
+		return nil
+	}); err != nil {
+		t.Fatalf("mutate: %v", err)
+	}
+	if rec := do(t, mux, ident("ALICE"), "GET", "/api/ideas/"+idea.ID, ""); rec.Code != http.StatusOK {
 		t.Fatal("mixed-case owner should see the offered idea")
 	}
-	if a.offeredToCallerRepo(idea, "mallory") {
+	if rec := do(t, mux, ident("mallory"), "GET", "/api/ideas/"+idea.ID, ""); rec.Code != http.StatusNotFound {
 		t.Fatal("non-owner should not see the offered idea")
 	}
 }

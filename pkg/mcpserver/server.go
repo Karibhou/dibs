@@ -253,7 +253,7 @@ func registerTools(server *mcpsdk.Server, t *tools) {
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name:        "get_idea",
 		Title:       "Get idea",
-		Description: "Fetch an idea, including match and settlement state. Public approved ideas are readable without authentication; private ideas are readable by their author or by the owner of a repo holding a pending or accepted offer; ideas awaiting or failing moderation review are readable only by their author or an admin.",
+		Description: "Fetch an idea, including match and settlement state. Public approved ideas are readable without authentication; private ideas are readable by their author, an admin, or the owner of a repo holding a pending or accepted offer; ideas awaiting or failing moderation review are readable only by their author or an admin.",
 	}, t.getIdea)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name:        "list_repos",
@@ -325,22 +325,15 @@ func (t *tools) getIdea(ctx context.Context, req *mcpsdk.CallToolRequest, in get
 	if authErr == nil && id != nil {
 		viewer = id.Username
 	}
-	// A suppressed idea (pending/flagged/rejected moderation) is visible
-	// only to its author and admins — the same 404 rule as the HTTP API,
-	// and it overrides the private idea's offer-reveal: a pending idea
-	// makes no offers.
-	if !idea.ModerationApproved() &&
-		(!strings.EqualFold(idea.Author, viewer) && !auth.IsAdmin(viewer)) {
+	// Same read rule as GET /api/ideas/{id}; an unreadable idea is
+	// indistinguishable from a missing one.
+	owns := registry.OwnedBy(t.cfg.Registry, viewer)
+	if !idea.ReadableBy(viewer, auth.IsAdmin(viewer), owns) {
 		return nil, getIdeaOutput{}, store.ErrNotFound
-	}
-	if idea.Visibility != store.VisibilityPublic {
-		if viewer == "" || (!strings.EqualFold(idea.Author, viewer) && !t.offeredToViewerRepo(idea, viewer)) {
-			return nil, getIdeaOutput{}, store.ErrNotFound
-		}
 	}
 	matches, offers := match.CapMatches(idea.Matches), idea.Offers
 	if !strings.EqualFold(idea.Author, viewer) {
-		matches, offers = nil, idea.OffersVisibleTo(t.ownedBy(viewer))
+		matches, offers = nil, idea.OffersVisibleTo(owns)
 	}
 	return nil, getIdeaOutput{
 		ID: idea.ID, Title: idea.Title, Description: idea.Body, Author: idea.Author,
@@ -349,26 +342,6 @@ func (t *tools) getIdea(ctx context.Context, req *mcpsdk.CallToolRequest, in get
 		Matches:         matches, Offers: offers, TargetRepo: idea.TargetRepo, IssueURL: idea.IssueURL,
 		URL: ideaURL(req, t.cfg.BasePath, idea.ID),
 	}, nil
-}
-
-// offeredToViewerRepo reports whether a standing (pending or accepted) offer
-// targets a repo owned by viewer; a declined offer no longer reveals a private
-// idea. The rule is shared with the HTTP API via store.Idea.HasStandingOfferTo.
-func (t *tools) offeredToViewerRepo(idea *store.Idea, viewer string) bool {
-	return idea.HasStandingOfferTo(t.ownedBy(viewer))
-}
-
-// ownedBy returns an ownership check for the store visibility rules, matching
-// the registry's case-insensitive owner comparison. An anonymous viewer owns
-// nothing.
-func (t *tools) ownedBy(viewer string) func(repoID string) bool {
-	return func(repoID string) bool {
-		if viewer == "" {
-			return false
-		}
-		rp, err := t.cfg.Registry.Get(repoID)
-		return err == nil && strings.EqualFold(rp.Owner, viewer)
-	}
 }
 
 func (t *tools) listRepos(ctx context.Context, _ *mcpsdk.CallToolRequest, _ listReposInput) (*mcpsdk.CallToolResult, listReposOutput, error) {

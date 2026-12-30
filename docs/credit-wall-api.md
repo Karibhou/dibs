@@ -123,9 +123,9 @@ keys. Do not republish the caller's email.
 
 The list returns `Idea[]` (the default scope is also `mine`); the
 detail route returns an `Idea` directly, not an envelope. Detail reads require
-a session even for public ideas. A private idea is readable only by its author
-or an owner of a repository that holds a standing (pending or accepted) offer
-for it; a declined offer no longer grants access, and everyone else gets 404.
+a session even for public ideas. A private idea is readable only by its author,
+an admin, or an owner of a repository that holds a standing (pending or
+accepted) offer for it; a declined offer no longer grants access, and everyone else gets 404.
 A moderation-suppressed idea (see below) is readable only by its author and
 admins and is presented to everyone else as 404. Writes below remain
 author-only even when a repo owner can read.

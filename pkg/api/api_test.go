@@ -718,3 +718,24 @@ func TestGetIdeaAuthorMatchIsCaseInsensitive(t *testing.T) {
 		t.Fatalf("author with different login case: %d, want 200", rec.Code)
 	}
 }
+
+// TestAdminReadsPrivateIdeaButCannotWrite pins the admin half of the shared
+// read rule (store.Idea.ReadableBy) over HTTP; its MCP twin is
+// TestGetIdeaPrivateReadableByAdmin. Refused writes keep their status: 404
+// for an idea that is not public, 403 for one anyone can read.
+func TestAdminReadsPrivateIdeaButCannotWrite(t *testing.T) {
+	t.Setenv("DIBS_ADMINS", "root")
+	a, mux := newAPIFixture(t)
+	private := mustCreate(t, a, "bob", "Secret plan", store.VisibilityPrivate, store.StatusDraft)
+	public := mustCreate(t, a, "bob", "Open plan", store.VisibilityPublic, store.StatusDraft)
+
+	if rec := do(t, mux, ident("root"), "GET", "/api/ideas/"+private.ID, ""); rec.Code != http.StatusOK {
+		t.Fatalf("admin reading private: %d, want 200", rec.Code)
+	}
+	if rec := do(t, mux, ident("root"), "DELETE", "/api/ideas/"+private.ID, ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("admin deleting private: %d, want 404", rec.Code)
+	}
+	if rec := do(t, mux, ident("root"), "DELETE", "/api/ideas/"+public.ID, ""); rec.Code != http.StatusForbidden {
+		t.Fatalf("admin deleting public: %d, want 403", rec.Code)
+	}
+}

@@ -1,7 +1,7 @@
 // Regression pins for case-insensitive repo-owner comparison (#369). The
 // registry's Owner comes from the hub and the caller's Username from the
 // auth provider; the two may differ only in case, and three sites in this
-// package compare them. offeredToCallerRepo is pinned in
+// package compare them. The offer-target read is pinned in
 // offers_edge_test.go; these cover the other two.
 package api
 

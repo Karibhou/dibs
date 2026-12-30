@@ -461,6 +461,22 @@ func (r *Registry) ListByOwner(owner string) []RepoProfile {
 	return out
 }
 
+// OwnedBy returns the ownership check the store visibility rules take: whether
+// a registered repo's owner is username, compared case-insensitively. An empty
+// username (anonymous) owns nothing. reg is an interface so entry layers can
+// pass their own registry seam.
+func OwnedBy(reg interface {
+	Get(repoID string) (*RepoProfile, error)
+}, username string) func(repoID string) bool {
+	return func(repoID string) bool {
+		if username == "" {
+			return false
+		}
+		rp, err := reg.Get(repoID)
+		return err == nil && strings.EqualFold(rp.Owner, username)
+	}
+}
+
 // OwnerUpdate is the owner-editable subset of a profile. Nil pointers mean
 // "leave unchanged".
 type OwnerUpdate struct {

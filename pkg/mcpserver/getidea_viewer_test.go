@@ -169,3 +169,37 @@ func testGetIdeaPrivateRevealedToStandingOfferOwner(t *testing.T, bobStatus stri
 		})
 	}
 }
+
+// TestGetIdeaPrivateReadableByAdmin pins get_idea to the HTTP rule for admins
+// (TestAdminReadsPrivateIdeaButCannotWrite): a private idea is readable, but
+// scoped like any non-author view.
+func TestGetIdeaPrivateReadableByAdmin(t *testing.T) {
+	st, tls := newViewerFixture(t)
+	idea := &store.Idea{Author: "alice", AuthorDisplay: "Alice", Title: "Secret", Body: "detail", Visibility: store.VisibilityPrivate, Status: store.StatusOffered, ModerationState: store.ModerationApproved}
+	if err := st.Create(idea); err != nil {
+		t.Fatalf("Store.Create: %v", err)
+	}
+	if _, err := st.Mutate(idea.ID, true, func(i *store.Idea) error {
+		i.Matches = []store.Match{{RepoID: "org/owned-by-bob", Score: 0.9, Reason: "fit"}}
+		i.Offers = []store.Offer{{RepoID: "org/owned-by-bob", Status: store.OfferPending, CreatedAt: time.Now()}}
+		return nil
+	}); err != nil {
+		t.Fatalf("Store.Mutate: %v", err)
+	}
+
+	get := func() (getIdeaOutput, error) {
+		_, out, err := tls.getIdea(context.Background(), callReq("carol-token"), getIdeaInput{ID: idea.ID})
+		return out, err
+	}
+	if _, err := get(); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("getIdea before carol is an admin: err = %v, want ErrNotFound", err)
+	}
+	t.Setenv("DIBS_ADMINS", "carol")
+	out, err := get()
+	if err != nil {
+		t.Fatalf("getIdea as admin: %v", err)
+	}
+	if out.Description != "detail" || len(out.Matches) != 0 || len(out.Offers) != 0 {
+		t.Fatalf("admin view = %+v, want the body without matches or pending offers", out)
+	}
+}

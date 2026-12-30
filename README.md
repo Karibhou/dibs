@@ -209,7 +209,7 @@ Available tools:
 |---|---|---|
 | `submit_idea(title, description, tags?)` | Required | Creates a private draft idea owned by you and returns its id and API URL |
 | `list_my_ideas()` | Required | Lists your ideas with lifecycle phase/status |
-| `get_idea(id)` | Optional for approved public ideas; otherwise required. Ideas not yet approved: author or admin only. Private ideas: author, or owner of a repo holding a pending or accepted offer | Shows detail, moderation state, matches, offers, and settlement state |
+| `get_idea(id)` | Optional for approved public ideas; otherwise required. Ideas not yet approved: author or admin only. Private ideas: author, admin, or owner of a repo holding a pending or accepted offer | Shows detail, moderation state, matches, offers, and settlement state |
 | `list_repos()` | Not required | Lists registered repo venues |
 
 `submit_idea` shares your new-idea budget with the web form and the API: 5 an

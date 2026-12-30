@@ -65,3 +65,58 @@ func TestOffersVisibleTo(t *testing.T) {
 		t.Fatalf("nothing visible: got %+v, want nil", got)
 	}
 }
+
+func TestReadableBy(t *testing.T) {
+	const (
+		approved = ModerationApproved
+		public   = VisibilityPublic
+		private  = VisibilityPrivate
+	)
+	offerOwner := ownsOnly("org/pending-mine")
+	cases := []struct {
+		name       string
+		visibility string
+		moderation string
+		viewer     string
+		admin      bool
+		owns       func(string) bool
+		want       bool
+	}{
+		{"public approved, anonymous", public, approved, "", false, ownsOnly(), true},
+		{"public approved, stranger", public, approved, "carol", false, ownsOnly(), true},
+		{"private, anonymous", private, approved, "", false, offerOwner, false},
+		{"private, stranger", private, approved, "carol", false, ownsOnly(), false},
+		{"private, author casefold", private, approved, "ALICE", false, ownsOnly(), true},
+		{"private, admin", private, approved, "root", true, ownsOnly(), true},
+		{"private, standing offer owner", private, approved, "bob", false, offerOwner, true},
+		{"private, declined offer owner", private, approved, "bob", false, ownsOnly("org/declined-mine"), false},
+	}
+	for _, state := range []string{ModerationPending, ModerationFlagged, ModerationRejected} {
+		for _, vis := range []string{public, private} {
+			for _, v := range []struct {
+				viewer string
+				admin  bool
+				want   bool
+			}{{"", false, false}, {"bob", false, false}, {"alice", false, true}, {"root", true, true}} {
+				cases = append(cases, struct {
+					name       string
+					visibility string
+					moderation string
+					viewer     string
+					admin      bool
+					owns       func(string) bool
+					want       bool
+				}{state + " " + vis + ", viewer " + v.viewer, vis, state, v.viewer, v.admin, offerOwner, v.want})
+			}
+		}
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			idea := visibilityFixture()
+			idea.Author, idea.Visibility, idea.ModerationState = "alice", tc.visibility, tc.moderation
+			if got := idea.ReadableBy(tc.viewer, tc.admin, tc.owns); got != tc.want {
+				t.Fatalf("ReadableBy(%q, admin=%v) = %v, want %v", tc.viewer, tc.admin, got, tc.want)
+			}
+		})
+	}
+}

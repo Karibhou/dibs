@@ -655,14 +655,11 @@ func (a *API) handleCreateIdea(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, idea)
 }
 
-// loadAuthorized fetches an idea and enforces read access: the author
-// always; an admin for review (reads only — writes stay author-only);
-// anyone authenticated if the idea is public AND moderation-approved; and —
-// new in Wave 2 — the owner of a repo the idea has been OFFERED to (the
-// ideator's explicit reveal). A SUPPRESSED idea (pending, flagged, or
-// rejected moderation) is presented to everyone but its author and admins
-// as 404, exactly like an inaccessible private idea, so its existence
-// doesn't leak. Write access (mustOwn) is author-only.
+// loadAuthorized fetches an idea and enforces access. Reads follow
+// store.Idea.ReadableBy, the rule shared with the MCP get_idea tool. Writes
+// (mustOwn) are author-only, admins included. An idea the caller may not
+// read is a 404, so its existence doesn't leak; a refused write is a 403
+// only when anyone could read the idea anyway.
 func (a *API) loadAuthorized(w http.ResponseWriter, r *http.Request, mustOwn bool) *store.Idea {
 	id := identity(r)
 	idea, err := a.Store.Get(r.PathValue("id"))
@@ -673,23 +670,13 @@ func (a *API) loadAuthorized(w http.ResponseWriter, r *http.Request, mustOwn boo
 	if strings.EqualFold(idea.Author, id.Username) {
 		return idea
 	}
-	if !mustOwn && auth.IsAdmin(id.Username) {
+	if !mustOwn && idea.ReadableBy(id.Username, auth.IsAdmin(id.Username), registry.OwnedBy(a.Registry, id.Username)) {
 		return idea
 	}
-	if !idea.ModerationApproved() {
-		writeError(w, http.StatusNotFound, "idea not found")
-		return nil
-	}
-	if !mustOwn && idea.Visibility == store.VisibilityPublic {
-		return idea
-	}
-	if !mustOwn && a.offeredToCallerRepo(idea, id.Username) {
-		return idea
-	}
-	if idea.Visibility == store.VisibilityPrivate {
-		writeError(w, http.StatusNotFound, "idea not found")
-	} else {
+	if mustOwn && idea.PubliclyReadable() {
 		writeError(w, http.StatusForbidden, "not the author")
+	} else {
+		writeError(w, http.StatusNotFound, "idea not found")
 	}
 	return nil
 }
@@ -729,22 +716,6 @@ func requireDecidable(idea *store.Idea, viewer string) error {
 	return nil
 }
 
-// offeredToCallerRepo reports whether the idea carries a standing (pending
-// or accepted) offer to a repo owned by username. A declined offer no longer
-// grants access. The rule itself lives in store.Idea.HasStandingOfferTo.
-func (a *API) offeredToCallerRepo(idea *store.Idea, username string) bool {
-	return idea.HasStandingOfferTo(a.ownedBy(username))
-}
-
-// ownedBy returns an ownership check for the store visibility rules: the
-// registered repo's owner matches username case-insensitively.
-func (a *API) ownedBy(username string) func(repoID string) bool {
-	return func(repoID string) bool {
-		rp, err := a.Registry.Get(repoID)
-		return err == nil && strings.EqualFold(rp.Owner, username)
-	}
-}
-
 func (a *API) handleGetIdea(w http.ResponseWriter, r *http.Request) {
 	if idea := a.loadAuthorized(w, r, false); idea != nil {
 		writeJSON(w, http.StatusOK, a.publicIdeaView(idea, identity(r).Username))
@@ -764,7 +735,7 @@ func (a *API) publicIdeaView(idea *store.Idea, viewer string) *store.Idea {
 	cp.CNCFMatches = nil
 	cp.PassedRepos = nil
 	cp.Reviews = nil
-	cp.Offers = cp.OffersVisibleTo(a.ownedBy(viewer))
+	cp.Offers = cp.OffersVisibleTo(registry.OwnedBy(a.Registry, viewer))
 	return cp
 }
 
