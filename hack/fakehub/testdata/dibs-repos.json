@@ -1,21 +1,21 @@
 [
   {
     "repoID": "example-org/widgets",
-    "hiveID": "hive-example",
-    "owner": "someone-else"
+    "hiveID": "hive-1",
+    "owner": "owner-2"
   },
   {
     "repoID": "kubestellar/dibs",
-    "hiveID": "hive-ks",
-    "owner": "dev",
+    "hiveID": "hive-2",
+    "owner": "user",
     "description": "Multi-cluster configuration management",
-    "contributeURL": "https://hive-ks.example.com/contribute"
+    "contributeURL": "https://hive-2.example.com/contribute"
   },
   {
     "repoID": "kubestellar/kubestellar",
-    "hiveID": "hive-ks",
-    "owner": "dev",
+    "hiveID": "hive-2",
+    "owner": "user",
     "description": "Multi-cluster configuration management",
-    "contributeURL": "https://hive-ks.example.com/contribute"
+    "contributeURL": "https://hive-2.example.com/contribute"
   }
 ]

@@ -2,7 +2,7 @@
 // the two endpoints Dibs consumes:
 //
 //	GET /api/saas/whoami        — any non-empty hive_hub_user cookie → the dev user
-//	GET /api/saas/dibs/repos  — the recorded repo feed (testdata/dibs-repos.json)
+//	GET /api/saas/dibs/repos  — the repo feed fixture (testdata/dibs-repos.json)
 //
 // Usage:
 //

@@ -616,8 +616,9 @@ go build -o dibs ./cmd/dibs  # builds the binary (plain `go build ./...` writes 
 Every route except the [public surface](#public-surface-no-sign-in-required)
 needs a hive hub session. For local work, [`hack/fakehub`](hack/fakehub/main.go)
 is a dev-only stand-in for the hub: it accepts any non-empty `hive_hub_user`
-cookie as that user and serves a small static repo list. Run it in one
-terminal, then point Dibs at it in another:
+cookie as that user and serves the committed repo feed fixture (its
+content changes on re-record). Run it in one terminal, then point Dibs at it
+in another:
 
 ```sh
 go run ./hack/fakehub        # listens on :9999 (override with FAKEHUB_ADDR)
